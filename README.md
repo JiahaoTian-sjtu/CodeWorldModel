@@ -47,7 +47,7 @@ Code World Model 2.0 keeps the world state in an upstream engine and hands rende
 - **Unbounded streaming, no visual jumps.** Each chunk reads a fixed appearance anchor and a bounded window of recent history, so a session runs for as long as proxy frames arrive. The racing demo below is one continuous 30-minute generation.
 - **Coarse or fine proxies, chosen at run time.** One model accepts semantic maps, sparse 3D boxes, subject masks, shaded geometry, and boxes with skeletons, at any level of detail.
 - **Four steps per chunk.** The streaming model is trained with Progressive Forcing, a staged curriculum described in the report.
-- **Ahead of recent streaming renderers.** On 140 held-out rollouts it ranks first on all four judged axes, with an overall Elo of 1343.2 against 1245.3 for SolarRenderer (Causal), 1051.9 for StreamRender-H3, and 359.6 for Streaming CWM.
+- **Ahead of recent streaming renderers.** On 140 held-out rollouts it ranks first on all four judged axes, with an overall Elo of 1232.0 against 1135.3 for SolarRenderer (Causal), 940.2 for StreamRender-H3, and 692.4 for Streaming CWM.
 - **Ready to serve.** A WebSocket session service on eight GPUs, a file client, and an interactive browser client.
 
 ## Demo
