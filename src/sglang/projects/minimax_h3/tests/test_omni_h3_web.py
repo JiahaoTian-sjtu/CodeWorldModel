@@ -7,7 +7,7 @@ import unittest
 
 from aiohttp import ClientSession, WSMsgType, web
 import msgpack
-from test_omni_h3_assets import assets
+from test_omni_h3_assets import release
 
 from tools.serve_web import bootstrap
 
@@ -18,18 +18,14 @@ from projects.minimax_h3.inference.serving_http import pack, unpack
 from projects.minimax_h3.inference.web_serving import create_app as create_gateway
 
 
-def test_web_bundle_uses_effective_recipe_without_changing_frozen_prompt(tmp_path, assets):
+def test_web_bundle_describes_the_frozen_prompt_and_canvas_to_the_gateway(tmp_path, release):
     from projects.minimax_h3.inference.omni_h3_assets import prepare_native_bundle
     from projects.minimax_h3.inference.omni_h3_web import bundle_artifact
-    artifact, source, options = assets
-    source['encoders']['recipe']['system_prompt'] = 'Frozen prompt remains the web gate.'
-    artifact.write_text(json.dumps(source))
-    output = tmp_path/'continuous'
-    prepare_native_bundle(artifact, output, recipe='continuous5', **options)
-    _, adapted, _ = bundle_artifact(output, artifact)
-    assert adapted['recipe']['segment_boundaries'] == []
-    assert adapted['recipe']['bootstrap_latents'] == 9
-    assert adapted['encoder_recipe']['system_prompt'] == source['encoders']['recipe']['system_prompt']
+    manifest = prepare_native_bundle(tmp_path/'bundle', **release)
+    artifact_id, entry, codec = bundle_artifact(tmp_path/'bundle')
+    assert artifact_id == 'invoker-render' and codec == manifest['codec']
+    assert entry['recipe'] == manifest['recipe']
+    assert entry['encoder_recipe'] == dict(manifest['canvas'], system_prompt=manifest['system_prompt'])
 
 
 class FakeOmni:

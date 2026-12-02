@@ -206,15 +206,14 @@ def _same_source(left: H3RealtimeSource, right: H3RealtimeSource) -> bool:
 
 class H3RealtimeStage(PipelineStage):
     def __init__(self, *, components, codec, recipe: dict, codec_overlap: bool,
-                 fuse_first_denoise: bool, cwm_silence_path=None, cwm_proxy_encode_size=(768, 1344),
+                 fuse_first_denoise: bool, cwm_proxy_encode_size=(768, 1344),
                  cwm_proxy_resize="lanczos"):
         super().__init__()
         self.components, self.codec = components, codec
         self.recipe = recipe
         self.codec_overlap = codec_overlap
         self.fuse_first_denoise = fuse_first_denoise
-        self.cwm_silence_path = cwm_silence_path
-        if cwm_silence_path is not None:
+        if recipe.get("protocol") == "cwm_causal/v1":
             components.proxy_encode_size = None if cwm_proxy_encode_size == (256, 448) else cwm_proxy_encode_size
             components.proxy_resize = cwm_proxy_resize
         self._rgb_shm_enabled = os.environ.get("H3_RGB_SHM_RELAY") == "1"

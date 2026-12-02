@@ -12,12 +12,10 @@ def parse_args(argv=None):
         help='Pack completed CPU RGB in a separate stage; requires --codec-overlap')
     parser.add_argument('--realtime-sessions', action=argparse.BooleanOptionalAction, default=None,
         help='Drive H3 through upstream SGLang realtime sessions instead of the H3 host')
-    parser.add_argument('--verify-assets', action='store_true',
-        help='Re-hash all pinned weights and configs before launch (slow)')
     args = parser.parse_args(argv)
     if args.cpu_delivery and args.codec_overlap is False:
         parser.error('--cpu-delivery requires --codec-overlap')
-    from projects.minimax_h3.inference.omni_h3_assets import read_native_bundle, verify_native_bundle
+    from projects.minimax_h3.inference.omni_h3_assets import read_native_bundle
 
     manifest = read_native_bundle(args.model_path)
     placement = manifest.get('codec_parallel') or {}
@@ -47,8 +45,6 @@ def parse_args(argv=None):
         args.cpu_delivery = args.codec_overlap
     if args.cpu_delivery and not args.codec_overlap:
         parser.error('--cpu-delivery requires --codec-overlap')
-    if args.verify_assets:
-        verify_native_bundle(manifest)
     return args, manifest
 
 

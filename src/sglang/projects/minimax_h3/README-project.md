@@ -9,7 +9,6 @@ This package owns the Invoker-Render inference adapters, deployment tools, and b
 | `inference/` | Frozen assets, native runtime adapters, streaming clients, and web gateways / 资产与服务适配 |
 | `tools/` | Bundle preparation, serving, file inference, and environment checks / 命令行入口 |
 | `configs/recipes/` | Model inference contracts / 模型推理协议 |
-| `configs/runs/` | Parallelism and backend presets / 执行拓扑 |
 | `web/playable/` | Interactive proxy capture, playback, recording, and diagnostics / 交互网页 |
 | `tests/` | Adapter, CLI, media, and browser-unit regressions / 项目回归 |
 | `frameworks/` | Vendored model definitions and preprocessing; session graph, scheduling, and transport / 模型基础组件与会话交付框架 |
@@ -18,8 +17,7 @@ This package owns the Invoker-Render inference adapters, deployment tools, and b
 
 The repository-root `invoker_render.py` maps each command to a tool module and runs it through `tools/launch.py`:
 
-- `prepare` → `projects.minimax_h3.tools.prepare_omni_h3`: verify assets and prepare a deployment bundle.
-- `export-artifact` → `projects.minimax_h3.tools.export_ref_inference`: export a frozen artifact from matching training and encoder assets.
+- `prepare` → `projects.minimax_h3.tools.prepare_omni_h3`: locate the downloaded model releases and write a deployment bundle.
 - `serve` → `projects.minimax_h3.tools.serve_omni_h3`: launch the native streaming service.
 - `infer` → `projects.minimax_h3.tools.infer_omni_h3`: run first-image/proxy/prompt file inference.
 - `web-adapter` → `projects.minimax_h3.tools.serve_omni_h3_web`: attach the CPU media adapter to an existing service.

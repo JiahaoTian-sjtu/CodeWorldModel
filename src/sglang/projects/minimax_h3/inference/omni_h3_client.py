@@ -2,17 +2,23 @@
 import asyncio
 from dataclasses import dataclass
 from fractions import Fraction
+import hashlib
 import json
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from .omni_h3_assets import digest, native_bundle_artifact, read_native_bundle
+from .omni_h3_assets import read_native_bundle
 from .streaming_text import MAX_PROMPT_BYTES, validate_prompt
 
 FPS = 24
 
 
-# One session step may wait for cold decoder compilation (minutes with autotune).
+def digest(path):
+    with Path(path).open('rb') as handle:
+        return hashlib.file_digest(handle, 'sha256').hexdigest()
+
+
+# One session step may wait for first-run kernel JIT warm-up on a freshly started service.
 STEP_TIMEOUT = 900.
 
 
@@ -28,11 +34,13 @@ def proxy_frames(path, canvas):
             raise ValueError('proxy video must contain exactly one video stream')
         stream = container.streams.video[0]
         if stream.average_rate != Fraction(FPS):
-            raise ValueError('proxy video must be exactly 24 FPS')
+            raise ValueError(f'proxy video must be exactly {FPS} FPS, got {stream.average_rate}')
         origin = None
         for index, frame in enumerate(container.decode(stream)):
             if (frame.width, frame.height) != (canvas['proxy_width'], canvas['proxy_height']):
-                raise ValueError('proxy video geometry differs from the bundle canvas')
+                raise ValueError(
+                    f'proxy video geometry {frame.width}x{frame.height} differs from the bundle canvas '
+                    f'{canvas["proxy_width"]}x{canvas["proxy_height"]}')
             if frame.pts is None or frame.time_base is None:
                 raise ValueError('proxy video requires presentation timestamps')
             timestamp = frame.pts * frame.time_base
@@ -236,12 +244,12 @@ async def _session(uri, params, proxy, canvas, count, writer, receipt, timeout):
                 await socket.close()
 
 
-async def infer_files(*, model_path, artifact, uri, first_image, proxy_video, prompt_file,
-                      output_dir, seed=42, timeout=STEP_TIMEOUT):
+async def infer_files(*, model_path, uri, first_image, proxy_video, output_dir,
+                      prompt_file=None, seed=42, timeout=STEP_TIMEOUT):
     """Validate complete inputs, run one native stream, and publish only confirmed output.
 
     ``timeout`` bounds each session step, not the whole run. The first chunks of a
-    freshly started service include decoder compilation, which takes minutes.
+    freshly started service include first-run kernel JIT warm-up.
     """
     from PIL import Image
 
@@ -255,28 +263,34 @@ async def infer_files(*, model_path, artifact, uri, first_image, proxy_video, pr
     if output.exists():
         raise FileExistsError(output)
     manifest = read_native_bundle(model_path)
-    artifact_id, source, effective = native_bundle_artifact(manifest, artifact)
     canvas = manifest['canvas']
-    identities = {name: dict(path=str(Path(path).resolve()), sha256=digest(path)) for name, path in
-        dict(first_image=first_image, proxy_video=proxy_video, prompt_file=prompt_file).items()}
-    with Path(prompt_file).open('rb') as handle:
-        prompt = validate_prompt(handle.read(MAX_PROMPT_BYTES+1).decode('utf-8'))
+    inputs = dict(first_image=first_image, proxy_video=proxy_video)
+    if prompt_file is None:
+        prompt = manifest['system_prompt']
+    else:
+        inputs['prompt_file'] = prompt_file
+        with Path(prompt_file).open('rb') as handle:
+            prompt = validate_prompt(handle.read(MAX_PROMPT_BYTES+1).decode('utf-8'))
+    identities = {name: dict(path=str(Path(path).resolve()), sha256=digest(path))
+                  for name, path in inputs.items()}
     with Image.open(first_image) as image:
         if image.mode != 'RGB' or image.size != (canvas['width'], canvas['height']):
-            raise ValueError('first image must be RGB and match the bundle output canvas')
+            raise ValueError(
+                f'first image must be RGB {canvas["width"]}x{canvas["height"]}, '
+                f'got {image.mode} {image.width}x{image.height}')
         pixels = image.tobytes()
     count = sum(1 for _ in proxy_frames(proxy_video, canvas))
     if count < 39 or (count-5) % 17:
-        raise ValueError('proxy video requires 17*N+5 frames and at least 39 frames for bootstrap9')
+        raise ValueError(
+            f'proxy video requires 17*N+5 frames and at least 39 frames for bootstrap9, got {count}')
     params = dict(seed=seed, prompt=prompt, first_image=dict(width=canvas['width'], height=canvas['height'],
         rgb=pixels, frames=[dict(source_frame_id='first_image', pts_ms=0., duration_ms=1000./FPS)]))
     receipt = dict(schema='h3_omni_file_inference/v1', status='failed', seed=seed,
         bundle=dict(path=str(Path(model_path).resolve()),
             manifest_sha256=digest(Path(model_path)/'native-runtime.json'),
             provenance='local_verified_remote_unverified'),
-        source_artifact=dict(path=str(Path(artifact).resolve()), sha256=artifact_id),
-        recipe_name=manifest.get('recipe_selection', {}).get('name', 'longlive'),
-        source_recipe=source['recipe'], effective_recipe=effective, inputs=identities,
+        recipe=manifest['recipe'], frozen_system_prompt=prompt == manifest['system_prompt'],
+        inputs=identities,
         canvas=canvas, fps=FPS, input_frames=count, output_frames=0,
         accepted_appends=0, completed_appends=0, native_eos=False, native_close_confirmed=False)
     output.mkdir(parents=True, exist_ok=False)

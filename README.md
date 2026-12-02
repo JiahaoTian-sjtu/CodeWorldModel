@@ -109,45 +109,35 @@ Unchecked items have not been published. Model weights are hosted on Hugging Fac
 
 ## Quick Start
 
-**Requirements:** Linux, Python 3.11 or 3.12, and NVIDIA CUDA. The default `production` profile uses eight GPUs on one node. There is no standalone lockfile; provision the environment with the [environment guide](docs/INFERENCE.md#environment), then check it from the repository root:
+**Requirements:** Linux, Python 3.11 or 3.12, and NVIDIA CUDA. Inference uses eight ≥96 GiB GPUs on one node (e.g. H200 / B200; measured peak ~86–93 GiB/GPU). There is no standalone lockfile; provision the environment with the [environment guide](docs/INFERENCE.md#environment), then check it from the repository root:
 
 ```bash
 PY=/path/to/serving-env/bin/python
 "$PY" invoker_render.py check-env
 ```
 
-**1. Export an artifact.** Model weights are published on [Hugging Face](https://huggingface.co/inclusionAI/invoker-render-1.0); point the `/assets/...` paths below at your local copies. The repository does not include a checkpoint-specific `artifact.json`, so generate one from the matching training configuration, encoder checkpoint, generator weights, and frozen prompt.
+**1. Download the models.** Inference reads three Hugging Face releases, about 216 GB in total: the Invoker-Render DiT, the MiniMax-H3 Ref2VA text encoder and VAE, and the StreamRender-H3 causal decoder (plus the optional TAE proxy encoder). Accept the MiniMax H3 Community License on the MiniMax-H3 and StreamRender-H3 pages first. [Download the models](docs/INFERENCE.md#download-the-models) explains each file.
 
 ```bash
-CONFIG=/assets/invoker-render/training.yaml
-WEIGHTS=/assets/invoker-render/model.safetensors
-CHECKPOINT=/assets/invoker-render/encoders
-PROMPT=/assets/invoker-render/system_prompt.txt
-ARTIFACT=/assets/invoker-render/artifact.json
-
-"$PY" invoker_render.py export-artifact \
-  --config "$CONFIG" \
-  --weights "$WEIGHTS" \
-  --checkpoint "$CHECKPOINT" \
-  --prompt-file "$PROMPT" \
-  --output "$ARTIFACT" \
-  --recipe-override src/sglang/projects/minimax_h3/configs/recipes/omni-h3-cwm.json
+MODELS=/assets
+hf download inclusionAI/invoker-render-1.0 --local-dir "$MODELS/invoker-render-1.0" \
+  --include 'config.json' 'diffusion_pytorch_model*'
+hf download MiniMaxAI/MiniMax-H3 --local-dir "$MODELS/MiniMax-H3" \
+  --include 'Ref2VA/model_index.json' 'Ref2VA/text_encoder/*' 'Ref2VA/processor/*' 'Ref2VA/video_vae/*'
+hf download Efficient-Large-Model/StreamRender-H3 --local-dir "$MODELS/StreamRender-H3" \
+  --include 'causal_decoder/*' 'configs/runtime.json' 'tae/*' 'LICENSE*' 'NOTICE'
 ```
 
-Omit `--recipe-override` when the training configuration already records the public CWM recipe.
-
-**2. Prepare a bundle.** Preparation hashes and references the model assets without copying them. The output directory must not exist yet. See [Bundle preparation](docs/INFERENCE.md#prepare-a-bundle) for each file.
+**2. Prepare a bundle.** This checks the downloads and writes a small configuration directory that points at them. It does not copy weights. The output directory must not exist yet.
 
 ```bash
-ARTIFACT=/assets/invoker-render/artifact.json
 BUNDLE=/assets/invoker-render/bundle
 
 "$PY" invoker_render.py prepare \
-  --artifact "$ARTIFACT" \
-  --cwm-silence /assets/invoker-render/silence.safetensors \
-  --decoder-config /assets/causal-decoder/config.json \
-  --decoder-weights /assets/causal-decoder/decoder.safetensors \
-  --state-reservation-gib 48 --output "$BUNDLE"
+  --weights "$MODELS/invoker-render-1.0" \
+  --h3 "$MODELS/MiniMax-H3/Ref2VA" \
+  --streamrender "$MODELS/StreamRender-H3" \
+  --output "$BUNDLE"
 ```
 
 **3. Start the streaming service.** It binds loopback and serves sessions at `/v1/session`.
@@ -160,21 +150,20 @@ BUNDLE=/assets/invoker-render/bundle
 
 ```bash
 "$PY" invoker_render.py infer \
-  --model-path "$BUNDLE" --artifact "$ARTIFACT" \
+  --model-path "$BUNDLE" \
   --uri ws://127.0.0.1:18860/v1/session \
   --first-image /inputs/first.png \
   --proxy-video /inputs/proxy.mkv \
-  --prompt-file /inputs/prompt.txt \
   --seed 42 --output-dir /outputs/invoker-render-001
 ```
 
-The first image is 1344×768 RGB. The proxy video is 24 FPS with `17*N+5` frames, at least 39. The output directory must be new; a completed run writes `video.mp4` and `inference.json`.
+The first image is 1344×768 RGB. The proxy video is 448×256 at 24 FPS, with `17*N+5` frames and at least 39. The prompt defaults to the [frozen system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt) the model was trained with. The output directory must be new; a completed run writes `video.mp4` and `inference.json`.
 
-**5. Open the browser client (optional).** It reuses the running service.
+**5. Open the browser client (optional).** It reuses the running service. Start `web-adapter` first and wait until `http://127.0.0.1:18861/health` is listening, then start `web` in another terminal:
 
 ```bash
 "$PY" invoker_render.py web-adapter \
-  --model-path "$BUNDLE" --artifact "$ARTIFACT" \
+  --model-path "$BUNDLE" \
   --native-uri ws://127.0.0.1:18860/v1/session --port 18861
 
 "$PY" invoker_render.py web \
@@ -188,8 +177,7 @@ Open `http://127.0.0.1:18862/` and select a first image that matches the scene.
 | Task | Guide |
 | --- | --- |
 | Configure dependencies and CUDA | [Environment](docs/INFERENCE.md#environment) |
-| Prepare checkpoints and model assets | [Model contract](docs/INFERENCE.md#model-contract) · [Bundle preparation](docs/INFERENCE.md#prepare-a-bundle) |
-| Choose execution and codec placement | [Deployment profiles](docs/INFERENCE.md#deployment-profiles) |
+| Download and prepare the models | [Download the models](docs/INFERENCE.md#download-the-models) · [Model contract](docs/INFERENCE.md#model-contract) · [Bundle preparation](docs/INFERENCE.md#prepare-a-bundle) |
 | Run the streaming API and file client | [Serving and file inference](docs/INFERENCE.md#serve-and-run-files) |
 | Use the browser client | [Browser deployment](docs/INFERENCE.md#browser-client) · [Client guide](src/sglang/projects/minimax_h3/web/playable/README.md) |
 | Check timing and completion records | [Output verification](docs/INFERENCE.md#timing-and-output-verification) |
@@ -219,6 +207,11 @@ If you find this work useful, please cite:
 
 ## Acknowledgements and License
 
-Invoker-Render builds on MiniMax-H3, [SGLang](src/sglang/), [SGLang-Omni](src/sglang/projects/minimax_h3/frameworks/sglang-omni/), and the other vendored open-source components listed in [Third-party notices](THIRD_PARTY_NOTICES.md). We thank their authors.
+Invoker-Render builds on these models and projects. We thank their authors.
 
-The code written for this repository is released under the [Apache License 2.0](LICENSE). Vendored components keep their own licenses, which include Apache-2.0 and CC BY-NC 4.0 (non-commercial) terms; the license file inside each component directory governs that component. Model weights and other separately distributed assets have their own terms. Read the [legal notice](LEGAL.md) before use or redistribution.
+- [MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3): Invoker-Render is fine-tuned from MiniMax-H3. Inference encodes the first image and the proxy with the original video VAE of its Ref2VA model, and conditions on its Qwen text encoder.
+- [StreamRender-H3](https://nvlabs.github.io/Sana/Sol-Engine/StreamRender-H3/) ([code](https://github.com/NVlabs/Sana/tree/sol-engine/models/streamrender_h3), [weights](https://huggingface.co/Efficient-Large-Model/StreamRender-H3)): the streaming optimization decodes with its causal ViT decoder and can encode proxies with its released TAE.
+- [TAEHV](https://github.com/madebyollin/taehv): the tiny autoencoder architecture behind that TAE.
+- [SGLang](src/sglang/), [SGLang-Omni](src/sglang/projects/minimax_h3/frameworks/sglang-omni/), and the other vendored open-source components listed in [Third-party notices](THIRD_PARTY_NOTICES.md).
+
+The code written for this repository is released under the [Apache License 2.0](LICENSE). Vendored components keep their own licenses, which include Apache-2.0 and CC BY-NC 4.0 (non-commercial) terms; the license file inside each component directory governs that component. Model weights are distributed separately under their own terms: MiniMax-H3 and StreamRender-H3 under the MiniMax H3 Community License Agreement, and Invoker-Render as stated on its model page. Read the [legal notice](LEGAL.md) before use or redistribution.

@@ -55,10 +55,9 @@ def pipeline_config(manifest, *, overlap):
         codec_overlap=overlap,
         fuse_first_denoise=dit.get("fuse_first_denoise", False),
         lossless_norm=dit.get("norm_quality", "exact") == "lossless",
-        cwm_silence_path=manifest.get('cwm', {}).get('silence_path'),
-        cwm_proxy_encode_size=(manifest.get('cwm', {}).get('proxy_encode_height', 768),
-                                 manifest.get('cwm', {}).get('proxy_encode_width', 1344)),
-        cwm_proxy_resize=manifest.get('cwm', {}).get('proxy_resize', 'lanczos'),
+        cwm_proxy_encode_size=(manifest['cwm']['proxy_encode_height'],
+                               manifest['cwm']['proxy_encode_width']),
+        cwm_proxy_resize=manifest['cwm']['proxy_resize'],
         tae_weights=codec.get('tae_weights') if codec['encoder'] == 'tae' else None,
     )
 

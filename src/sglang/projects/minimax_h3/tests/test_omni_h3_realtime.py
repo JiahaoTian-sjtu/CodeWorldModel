@@ -24,6 +24,7 @@ def test_decoder_compile_options_reach_native_pipeline_and_old_bundle_defaults()
         decoder_weights='decoder.safetensors', window=16, backend='fast',
         compile=True, cuda_graph=True, compile_mode='max-autotune-no-cudagraphs', tp_fused_post=True)
     manifest = dict(recipe=recipe, codec=codec,
+        cwm=dict(proxy_resize='nearest', proxy_encode_width=1344, proxy_encode_height=768, posterior='mean'),
         codec_parallel=dict(encoder_ranks=[2, 3], decoder_ranks=[0, 1, 4, 5]))
     options = pipeline_config(manifest, overlap=True).decoder
     assert options.compile_mode == 'max-autotune-no-cudagraphs' and options.tp_fused_post
@@ -38,7 +39,8 @@ def test_tae_proxy_encoder_reaches_the_shared_pipeline_config():
     from inference.omni_h3_realtime import pipeline_config
 
     recipe = json.loads((Path(__file__).parents[1] / 'configs/recipes/omni-h3-longlive.json').read_text())
-    manifest = dict(recipe=recipe, codec=dict(
+    manifest = dict(recipe=recipe, cwm=dict(proxy_resize='nearest', proxy_encode_width=1344, proxy_encode_height=768, posterior='mean'),
+        codec=dict(
         encoder='tae', tae_weights='/assets/tae.pth', decoder='causal',
         decoder_config='decoder.json', decoder_weights='decoder.safetensors',
         window=16, backend='fast', compile=False, cuda_graph=False),

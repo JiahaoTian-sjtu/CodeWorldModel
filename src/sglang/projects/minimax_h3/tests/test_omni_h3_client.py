@@ -16,7 +16,7 @@ import pytest
 from inference.omni_h3_assets import prepare_native_bundle
 from inference import omni_h3_client
 from inference.omni_h3_client import infer_files
-from test_omni_h3_assets import assets
+from test_omni_h3_assets import release
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -36,17 +36,30 @@ def video(path, count=39, *, rate=24, width=16, timestamps=None):
             container.mux(packet)
 
 
+SMALL = dict(height=16, width=16, proxy_height=16, proxy_width=16)
+
+
+def shrink(path):
+    """Shrink a prepared bundle's canvas so tests stream tiny frames."""
+    manifest = json.loads((path/'native-runtime.json').read_text())
+    manifest['canvas'] = SMALL
+    (path/'native-runtime.json').write_text(json.dumps(manifest))
+    return manifest
+
+
+def small_bundle(path, release):
+    prepare_native_bundle(path, **release)
+    return shrink(path)
+
+
 @pytest.fixture
-def files(tmp_path, assets):
-    artifact, bundle, options = assets
-    bundle['encoders']['recipe'].update(height=16, width=16, proxy_height=16, proxy_width=16)
-    artifact.write_text(json.dumps(bundle))
+def files(tmp_path, release):
     image, proxy, prompt = (tmp_path / name for name in ('first.png', 'proxy.mp4', 'prompt.txt'))
     Image.new('RGB', (16, 16), 'red').save(image)
     video(proxy)
     prompt.write_text('Arbitrary static instruction.\n', encoding='utf-8')
-    return dict(model_path=tmp_path/'bundle', artifact=artifact, first_image=image,
-        proxy_video=proxy, prompt_file=prompt, output_dir=tmp_path/'result', seed=42), options
+    return dict(model_path=tmp_path/'bundle', first_image=image,
+        proxy_video=proxy, prompt_file=prompt, output_dir=tmp_path/'result', seed=42), release
 
 
 class FakeOmni:
@@ -166,15 +179,9 @@ async def server(fake):
         await runner.cleanup()
 
 
-@pytest.mark.parametrize('name', ['longlive', 'continuous5', 'legacy'])
-def test_file_inference_preserves_provenance_and_publishes_only_after_close(files, name):
+def test_file_inference_records_provenance_and_publishes_only_after_close(files):
     args, options = files
-    manifest = prepare_native_bundle(args['artifact'], args['model_path'],
-        recipe='continuous5' if name == 'continuous5' else 'longlive', **options)
-    if name == 'legacy':
-        del manifest['recipe_selection']
-        (args['model_path']/'native-runtime.json').write_text(json.dumps(manifest))
-    original = args['artifact'].read_bytes()
+    manifest = small_bundle(args['model_path'], options)
 
     async def run():
         fake = FakeOmni('done_before_accepted')
@@ -186,8 +193,7 @@ def test_file_inference_preserves_provenance_and_publishes_only_after_close(file
         assert receipt['native_eos'] and receipt['native_close_confirmed']
         assert receipt['accepted_appends'] == receipt['completed_appends'] == 3
         assert receipt['input_frames'] == receipt['output_frames'] == 39
-        assert receipt['effective_recipe'] == manifest['recipe']
-        assert receipt['source_recipe']['segment_boundaries'] == [45, 70]
+        assert receipt['recipe'] == manifest['recipe'] and not receipt['frozen_system_prompt']
         assert receipt['bundle']['provenance'] == 'local_verified_remote_unverified'
         with av.open(str(args['output_dir']/'video.mp4')) as container:
             frames = list(container.decode(video=0))
@@ -196,13 +202,26 @@ def test_file_inference_preserves_provenance_and_publishes_only_after_close(file
         assert abs(int(frames[-1].to_ndarray(format='rgb24').mean()) - 38) <= 2
         assert json.loads((args['output_dir']/'inference.json').read_text()) == receipt
     asyncio.run(run())
-    assert args['artifact'].read_bytes() == original
+
+
+def test_prompt_defaults_to_the_frozen_system_prompt(files):
+    args, options = files
+    manifest = small_bundle(args['model_path'], options)
+    del args['prompt_file']
+
+    async def run():
+        fake = FakeOmni()
+        async with server(fake) as uri:
+            receipt = await infer_files(**args, uri=uri, timeout=2)
+        assert fake.opens[0]['prompt'] == manifest['system_prompt']
+        assert receipt['frozen_system_prompt'] and 'prompt_file' not in receipt['inputs']
+    asyncio.run(run())
 
 
 def test_input_lead_stays_at_two_while_output_is_blocked(files):
     args, options = files
     video(args['proxy_video'], 90)
-    prepare_native_bundle(args['artifact'], args['model_path'], **options)
+    small_bundle(args['model_path'], options)
 
     async def run():
         fake = FakeOmni('gated')
@@ -223,7 +242,7 @@ def test_input_lead_stays_at_two_while_output_is_blocked(files):
     'cleanup_timeout', 'bad_pixels', 'bad_done', 'early_eos', 'after_eos'])
 def test_wire_failures_never_publish_success(files, mode):
     args, options = files
-    prepare_native_bundle(args['artifact'], args['model_path'], **options)
+    small_bundle(args['model_path'], options)
 
     async def run():
         fake = FakeOmni(mode)
@@ -242,7 +261,7 @@ def test_wire_failures_never_publish_success(files, mode):
 
 def test_writer_failure_confirms_cleanup_and_keeps_output_partial(files, monkeypatch):
     args, options = files
-    prepare_native_bundle(args['artifact'], args['model_path'], **options)
+    small_bundle(args['model_path'], options)
     def fail_write(self, rgb):
         raise OSError('test output disk failure')
     monkeypatch.setattr(omni_h3_client._VideoWriter, 'write', fail_write)
@@ -261,7 +280,7 @@ def test_writer_failure_confirms_cleanup_and_keeps_output_partial(files, monkeyp
 
 def test_cancellation_confirms_close_before_returning(files):
     args, options = files
-    prepare_native_bundle(args['artifact'], args['model_path'], **options)
+    small_bundle(args['model_path'], options)
 
     async def run():
         fake = FakeOmni('gated')
@@ -291,10 +310,10 @@ def test_millisecond_container_cadence_accepts_constant_rate_only(tmp_path, time
 
 
 @pytest.mark.parametrize('problem', ['short', 'remainder', 'fps', 'canvas', 'first_image',
-    'prompt', 'source_changed', 'existing'])
+    'prompt', 'existing'])
 def test_invalid_files_fail_before_native_open(files, problem):
     args, options = files
-    prepare_native_bundle(args['artifact'], args['model_path'], **options)
+    small_bundle(args['model_path'], options)
     if problem == 'short':
         video(args['proxy_video'], 22)
     elif problem == 'remainder':
@@ -307,8 +326,6 @@ def test_invalid_files_fail_before_native_open(files, problem):
         Image.new('RGBA', (16, 16)).save(args['first_image'])
     elif problem == 'prompt':
         args['prompt_file'].write_text('a' * 16385)
-    elif problem == 'source_changed':
-        args['artifact'].write_text('{}')
     else:
         args['output_dir'].mkdir()
         (args['output_dir']/'keep.txt').write_text('keep')
@@ -330,13 +347,11 @@ def test_invalid_files_fail_before_native_open(files, problem):
 def test_public_cli_runs_against_loopback_and_help_imports_no_gpu_runtime(files):
     args, options = files
     prepare_command = [sys.executable, 'tools/launch.py', 'projects.minimax_h3.tools.prepare_omni_h3',
-        '--artifact', str(args['artifact']), '--output', str(args['model_path']),
-        '--recipe', 'continuous5', '--deployment-profile', 'reference',
-        '--decoder-config', str(options['decoder_config']),
-        '--decoder-weights', str(options['decoder_weights']), '--state-reservation-gib', '1',
-        '--execution-config', str(options['execution_config'])]
+        '--weights', str(options['weights']), '--h3', str(options['h3']),
+        '--streamrender', str(options['streamrender']), '--output', str(args['model_path'])]
     result = subprocess.run(prepare_command, cwd=ROOT, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    shrink(args['model_path'])
     module = 'projects.minimax_h3.tools.infer_omni_h3'
     help_script = """
 import runpy, sys
@@ -365,5 +380,5 @@ assert not {'torch', 'sglang', 'sglang_omni'} & sys.modules.keys()
         with av.open(str(args['output_dir']/'video.mp4')) as container:
             assert sum(1 for _ in container.decode(video=0)) == 39
         receipt = json.loads((args['output_dir']/'inference.json').read_text())
-        assert receipt['recipe_name'] == 'continuous5' and receipt['native_close_confirmed']
+        assert receipt['recipe']['protocol'] == 'cwm_causal/v1' and receipt['native_close_confirmed']
     asyncio.run(run())
