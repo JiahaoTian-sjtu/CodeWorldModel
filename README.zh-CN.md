@@ -109,45 +109,35 @@ Code World Model 2.0 把世界状态交给上游引擎维护，把渲染交给�
 
 ## 快速开始
 
-**环境要求：** Linux、Python 3.11 或 3.12、NVIDIA CUDA。默认的 `production` 配置使用单机八张 GPU。项目没有独立的 lockfile，请按[环境指南](docs/INFERENCE.md#environment)准备环境，然后在仓库根目录检查：
+**环境要求：** Linux、Python 3.11 或 3.12、NVIDIA CUDA。推理使用单机八张 ≥96 GiB GPU（如 H200 / B200，实测峰值约 86–93 GiB/卡）。项目没有独立的 lockfile，请按[环境指南](docs/INFERENCE.md#environment)准备环境，然后在仓库根目录检查：
 
 ```bash
 PY=/path/to/serving-env/bin/python
 "$PY" invoker_render.py check-env
 ```
 
-**1. 导出 artifact。** 模型权重发布在 [Hugging Face](https://huggingface.co/inclusionAI/invoker-render-1.0)，请把下面的 `/assets/...` 路径换成本地文件的实际位置。公开仓库不包含某个 checkpoint 对应的 `artifact.json`，需要用匹配的训练配置、encoder checkpoint、生成器权重和冻结 prompt 生成。
+**1. 下载模型。** 推理需要三个 Hugging Face 发布，合计约 216 GB：Invoker-Render DiT、MiniMax-H3 Ref2VA 的文本编码器与 VAE、StreamRender-H3 的因果解码器（以及可选的 TAE proxy 编码器）。请先在 MiniMax-H3 和 StreamRender-H3 页面接受 MiniMax H3 Community License。各文件的用途见[下载模型](docs/INFERENCE.md#download-the-models)。
 
 ```bash
-CONFIG=/assets/invoker-render/training.yaml
-WEIGHTS=/assets/invoker-render/model.safetensors
-CHECKPOINT=/assets/invoker-render/encoders
-PROMPT=/assets/invoker-render/system_prompt.txt
-ARTIFACT=/assets/invoker-render/artifact.json
-
-"$PY" invoker_render.py export-artifact \
-  --config "$CONFIG" \
-  --weights "$WEIGHTS" \
-  --checkpoint "$CHECKPOINT" \
-  --prompt-file "$PROMPT" \
-  --output "$ARTIFACT" \
-  --recipe-override src/sglang/projects/minimax_h3/configs/recipes/omni-h3-cwm.json
+MODELS=/assets
+hf download inclusionAI/invoker-render-1.0 --local-dir "$MODELS/invoker-render-1.0" \
+  --include 'config.json' 'diffusion_pytorch_model*'
+hf download MiniMaxAI/MiniMax-H3 --local-dir "$MODELS/MiniMax-H3" \
+  --include 'Ref2VA/model_index.json' 'Ref2VA/text_encoder/*' 'Ref2VA/processor/*' 'Ref2VA/video_vae/*'
+hf download Efficient-Large-Model/StreamRender-H3 --local-dir "$MODELS/StreamRender-H3" \
+  --include 'causal_decoder/*' 'configs/runtime.json' 'tae/*' 'LICENSE*' 'NOTICE'
 ```
 
-如果训练配置已经记录公开 CWM recipe，可以省略 `--recipe-override`。
-
-**2. 准备 bundle。** 这一步只对模型资产做哈希和引用，不复制文件。输出目录必须尚不存在。各文件的用途见 [bundle 准备说明](docs/INFERENCE.md#prepare-a-bundle)。
+**2. 准备 bundle。** 这一步检查下载是否完整，并写出一个指向这些文件的小配置目录，不复制权重。输出目录必须尚不存在。
 
 ```bash
-ARTIFACT=/assets/invoker-render/artifact.json
 BUNDLE=/assets/invoker-render/bundle
 
 "$PY" invoker_render.py prepare \
-  --artifact "$ARTIFACT" \
-  --cwm-silence /assets/invoker-render/silence.safetensors \
-  --decoder-config /assets/causal-decoder/config.json \
-  --decoder-weights /assets/causal-decoder/decoder.safetensors \
-  --state-reservation-gib 48 --output "$BUNDLE"
+  --weights "$MODELS/invoker-render-1.0" \
+  --h3 "$MODELS/MiniMax-H3/Ref2VA" \
+  --streamrender "$MODELS/StreamRender-H3" \
+  --output "$BUNDLE"
 ```
 
 **3. 启动流式服务。** 服务监听本机回环地址，会话入口为 `/v1/session`。
@@ -160,21 +150,20 @@ BUNDLE=/assets/invoker-render/bundle
 
 ```bash
 "$PY" invoker_render.py infer \
-  --model-path "$BUNDLE" --artifact "$ARTIFACT" \
+  --model-path "$BUNDLE" \
   --uri ws://127.0.0.1:18860/v1/session \
   --first-image /inputs/first.png \
   --proxy-video /inputs/proxy.mkv \
-  --prompt-file /inputs/prompt.txt \
   --seed 42 --output-dir /outputs/invoker-render-001
 ```
 
-首图为 1344×768 的 RGB 图像。Proxy 视频为 24 FPS，帧数为 `17*N+5`，不少于 39 帧。输出目录必须是新的，运行成功后写出 `video.mp4` 和 `inference.json`。
+首图为 1344×768 的 RGB 图像。Proxy 视频为 448×256、24 FPS，帧数为 `17*N+5`，不少于 39 帧。Prompt 默认使用训练时的[固定 system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt)。输出目录必须是新的，运行成功后写出 `video.mp4` 和 `inference.json`。
 
-**5. 打开浏览器客户端（可选）。** 它复用已经启动的服务。
+**5. 打开浏览器客户端（可选）。** 它复用已经启动的服务。先启动 `web-adapter` 并等待 `http://127.0.0.1:18861/health` 就绪，再在另一终端启动 `web`：
 
 ```bash
 "$PY" invoker_render.py web-adapter \
-  --model-path "$BUNDLE" --artifact "$ARTIFACT" \
+  --model-path "$BUNDLE" \
   --native-uri ws://127.0.0.1:18860/v1/session --port 18861
 
 "$PY" invoker_render.py web \
@@ -188,8 +177,7 @@ BUNDLE=/assets/invoker-render/bundle
 | 任务 | 文档 |
 | --- | --- |
 | 配置依赖与 CUDA | [环境要求](docs/INFERENCE.md#environment) |
-| 准备权重与模型资产 | [模型契约](docs/INFERENCE.md#model-contract) · [Bundle 准备](docs/INFERENCE.md#prepare-a-bundle) |
-| 选择执行与 codec 放置方式 | [部署配置](docs/INFERENCE.md#deployment-profiles) |
+| 下载与准备模型 | [下载模型](docs/INFERENCE.md#download-the-models) · [模型契约](docs/INFERENCE.md#model-contract) · [Bundle 准备](docs/INFERENCE.md#prepare-a-bundle) |
 | 使用流式 API 与文件客户端 | [服务与文件推理](docs/INFERENCE.md#serve-and-run-files) |
 | 使用浏览器客户端 | [浏览器部署](docs/INFERENCE.md#browser-client) · [客户端说明](src/sglang/projects/minimax_h3/web/playable/README.md) |
 | 检查耗时与完成记录 | [输出检查](docs/INFERENCE.md#timing-and-output-verification) |
@@ -219,6 +207,11 @@ src/sglang/projects/minimax_h3/             模型适配、工具、配置、浏
 
 ## 致谢与许可
 
-Invoker-Render 基于 MiniMax-H3、[SGLang](src/sglang/)、[SGLang-Omni](src/sglang/projects/minimax_h3/frameworks/sglang-omni/)，以及[第三方声明](THIRD_PARTY_NOTICES.md)中列出的其他开源组件。感谢这些项目的作者。
+Invoker-Render 基于以下模型和项目，感谢这些项目的作者。
 
-本仓库自有代码以 [Apache License 2.0](LICENSE) 发布。随仓库提供的第三方组件保留各自的许可，其中包括 Apache-2.0 和 CC BY-NC 4.0（非商业）条款，以各组件目录内的许可文件为准。模型权重和其他单独分发的资产另有条款。使用或再分发前请阅读[法律说明](LEGAL.md)。
+- [MiniMax-H3](https://huggingface.co/MiniMaxAI/MiniMax-H3)：Invoker-Render 由 MiniMax-H3 微调而来。推理用其 Ref2VA 模型原有的视频 VAE 编码首图和 proxy，并使用其 Qwen 文本编码器。
+- [StreamRender-H3](https://nvlabs.github.io/Sana/Sol-Engine/StreamRender-H3/)（[代码](https://github.com/NVlabs/Sana/tree/sol-engine/models/streamrender_h3)、[权重](https://huggingface.co/Efficient-Large-Model/StreamRender-H3)）：流式优化使用其因果 ViT 解码器解码，并可选用其发布的 TAE 编码 proxy。
+- [TAEHV](https://github.com/madebyollin/taehv)：上述 TAE 采用的轻量自编码器结构。
+- [SGLang](src/sglang/)、[SGLang-Omni](src/sglang/projects/minimax_h3/frameworks/sglang-omni/)，以及[第三方声明](THIRD_PARTY_NOTICES.md)中列出的其他随仓库提供的开源组件。
+
+本仓库自有代码以 [Apache License 2.0](LICENSE) 发布。随仓库提供的第三方组件保留各自的许可，其中包括 Apache-2.0 和 CC BY-NC 4.0（非商业）条款，以各组件目录内的许可文件为准。模型权重单独分发并适用各自条款：MiniMax-H3 与 StreamRender-H3 适用 MiniMax H3 Community License Agreement，Invoker-Render 以其模型页说明为准。使用或再分发前请阅读[法律说明](LEGAL.md)。

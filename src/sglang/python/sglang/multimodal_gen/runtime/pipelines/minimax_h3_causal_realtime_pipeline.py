@@ -98,7 +98,6 @@ class MiniMaxH3CausalRealtimePipeline(ComposedPipelineBase):
                 recipe=config.recipe,
                 codec_overlap=config.codec_overlap,
                 fuse_first_denoise=config.fuse_first_denoise,
-                cwm_silence_path=config.cwm_silence_path,
                 cwm_proxy_encode_size=config.cwm_proxy_encode_size,
                 cwm_proxy_resize=config.cwm_proxy_resize,
             )

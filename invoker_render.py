@@ -14,8 +14,7 @@ from pathlib import Path
 
 TOOLS = Path(__file__).resolve().parent / 'src/sglang/projects/minimax_h3/tools'
 COMMANDS = {
-    'export-artifact': ('export_ref_inference', 'export a frozen inference artifact from training assets'),
-    'prepare': ('prepare_omni_h3', 'verify model assets and write a deployment bundle'),
+    'prepare': ('prepare_omni_h3', 'locate the downloaded model releases and write a deployment bundle'),
     'serve': ('serve_omni_h3', 'start the streaming session service'),
     'infer': ('infer_omni_h3', 'render a video from a first image, a proxy video, and a prompt'),
     'web-adapter': ('serve_omni_h3_web', 'start the CPU media adapter for the browser client'),

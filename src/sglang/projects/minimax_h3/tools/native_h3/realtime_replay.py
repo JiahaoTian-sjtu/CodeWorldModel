@@ -127,7 +127,8 @@ def self_check():
                    cuda_graph=False, window=16, decoder_config="d.yaml",
                    decoder_weights="d.safetensors", suffix_sdpa_backend="cudnn"),
         codec_parallel=dict(encoder_ranks=[2, 3], decoder_ranks=[0, 1]),
-        dit=dict(fuse_first_denoise=True, norm_quality="lossless"))
+        dit=dict(fuse_first_denoise=True, norm_quality="lossless"),
+        cwm=dict(proxy_resize="nearest", proxy_encode_width=1344, proxy_encode_height=768, posterior="mean"))
     config = pipeline_config(manifest, overlap=True)
     assert config.decoder.cudnn_sdpa and config.lossless_norm and config.fuse_first_denoise
     assert config.transformer_class_override == "MiniMaxH3CausalDiTModel"

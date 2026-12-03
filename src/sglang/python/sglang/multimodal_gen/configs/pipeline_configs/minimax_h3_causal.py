@@ -51,7 +51,6 @@ class MiniMaxH3CausalPipelineConfig(MiniMaxH3PipelineConfig):
     codec_overlap: bool = False
     fuse_first_denoise: bool = False
     lossless_norm: bool = False
-    cwm_silence_path: str | None = None
     cwm_proxy_encode_size: tuple[int, int] = (768, 1344)
     cwm_proxy_resize: str = "lanczos"
     # Optional encoder-only TAE; the static image always uses the full H3 VAE.
@@ -67,8 +66,6 @@ class MiniMaxH3CausalPipelineConfig(MiniMaxH3PipelineConfig):
             raise ValueError("unsupported CWM proxy resize")
         if self.recipe is not None:
             H3FixedHistoryConfig.from_recipe(self.recipe)
-            if (self.recipe.get('protocol') == 'cwm_causal/v1') != bool(self.cwm_silence_path):
-                raise ValueError('CWM causal requires an explicit frozen silence artifact')
         if self.codec_overlap and (
             self.codec_parallel is None
             or (tuple(self.codec_parallel.encoder_ranks), tuple(self.codec_parallel.decoder_ranks))

@@ -12,7 +12,7 @@ from aiohttp import ClientSession, ClientTimeout, WSMsgType, web
 import msgpack
 
 from .media_waits import WAIT_SCHEMA
-from .omni_h3_assets import native_bundle_artifact, read_native_bundle
+from .omni_h3_assets import MODEL_NAME, read_native_bundle
 from .serving import PromptSnapshot, SessionError, integer
 from .serving_http import MAX_BODY, pack, unpack
 from .serving_media import FPS, H264Encoder, MEDIA_SETTINGS
@@ -21,12 +21,11 @@ ADAPTER = web.AppKey('omni_h3_media_adapter', object)
 PROFILE_OFF = dict(deployment=dict(options=dict(profile=False)))
 
 
-def bundle_artifact(model_path, artifact_path):
-    """Read the explicit source artifact already pinned by the native bundle."""
+def bundle_artifact(model_path):
+    """Describe the bundle in the browser gateway's health-entry shape."""
     manifest = read_native_bundle(model_path)
-    artifact_id, artifact, effective = native_bundle_artifact(manifest, artifact_path)
-    spec = artifact['encoders']['recipe']
-    return artifact_id, dict(recipe=effective, encoder_recipe=spec), manifest['codec']
+    spec = dict(manifest['canvas'], system_prompt=manifest['system_prompt'])
+    return MODEL_NAME, dict(recipe=manifest['recipe'], encoder_recipe=spec), manifest['codec']
 
 
 @dataclass

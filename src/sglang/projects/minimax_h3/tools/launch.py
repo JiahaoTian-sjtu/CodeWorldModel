@@ -1,6 +1,7 @@
 """Run a module from the vendored H3 inference tree without submodules."""
 import argparse
 import importlib.machinery
+import os
 from pathlib import Path
 import runpy
 import sys
@@ -12,14 +13,29 @@ RAVEN = ROOT/'frameworks/raven'
 OMNI = ROOT/'frameworks/sglang-omni'
 
 
+def _prepend_env_paths(name, entries):
+    existing = [entry for entry in os.environ.get(name, '').split(os.pathsep) if entry]
+    merged = []
+    for entry in (*entries, *existing):
+        if entry and entry not in merged:
+            merged.append(entry)
+    os.environ[name] = os.pathsep.join(merged)
+
+
 def bootstrap():
     if not (RAVEN/'common/engine.py').is_file():
         raise RuntimeError('vendored RAVEN source is missing')
     if not (OMNI/'sglang_omni/__init__.py').is_file():
         raise RuntimeError('vendored SGLang-Omni source is missing')
-    for path in (ROOT, RAVEN, OMNI, SGLANG/'python', SGLANG):
-        if str(path) not in sys.path:
-            sys.path.insert(0, str(path))
+    vendored = [str(path) for path in (SGLANG, SGLANG/'python', OMNI, RAVEN, ROOT)]
+    for path in reversed(vendored):
+        if path not in sys.path:
+            sys.path.insert(0, path)
+    # Propagate vendored trees and interpreter bin/ (e.g. ninja for JIT kernels) to spawned workers.
+    _prepend_env_paths('PYTHONPATH', vendored)
+    bin_dirs = [str(p) for p in (Path(sys.executable).parent, Path(sys.prefix)/'bin') if p.is_dir()]
+    if bin_dirs:
+        _prepend_env_paths('PATH', bin_dirs)
     for name, path in (('projects',RAVEN/'projects'),('projects.minimax_h3',ROOT)):
         package = types.ModuleType(name)
         package.__path__ = [str(path)]
