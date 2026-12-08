@@ -47,7 +47,7 @@ Code World Model 2.0 把世界状态交给上游引擎维护，把渲染交给�
 - **无限时长流式生成，画面不跳变。** 每一块只读取固定的外观锚点和有界的近期历史窗口，Proxy 帧输入多久就能生成多久。下面的赛车演示是一段连续生成的 30 分钟视频。
 - **粗细 Proxy 都能用，运行时再选。** 同一个模型接受语义图、稀疏 3D 框、主体掩码、带明暗的几何体，以及框加骨架，粒度不限。
 - **每块四步。** 流式模型用 Progressive Forcing 训练，这套分阶段的训练方法见技术报告。
-- **领先近期的流式渲染方法。** 在 140 条留出序列上，四个评测维度都排第一。整体 Elo 为 1343.2，SolarRenderer (Causal) 为 1245.3，StreamRender-H3 为 1051.9，Streaming CWM 为 359.6。
+- **领先近期的流式渲染方法。** 在 140 条留出序列上，四个评测维度都排第一。整体 Elo 为 1232.0，SolarRenderer (Causal) 为 1135.3，StreamRender-H3 为 940.2，Streaming CWM 为 692.4。
 - **可直接部署。** 提供跑在八张 GPU 上的 WebSocket 会话服务、文件客户端和交互式浏览器客户端。
 
 ## 演示
@@ -157,7 +157,7 @@ BUNDLE=/assets/invoker-render/bundle
   --seed 42 --output-dir /outputs/invoker-render-001
 ```
 
-首图为 1344×768 的 RGB 图像。Proxy 视频为 448×256、24 FPS，帧数为 `17*N+5`，不少于 39 帧。Prompt 默认使用训练时的[固定 system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt)。输出目录必须是新的，运行成功后写出 `video.mp4` 和 `inference.json`。
+首图为 1344×768 的 RGB 图像。Proxy 视频为 1344×768、24 FPS，帧数为 `17*N+5`，不少于 39 帧。Prompt 默认使用训练时的[固定 system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt)。输出目录必须是新的，运行成功后写出 `video.mp4` 和 `inference.json`。
 
 **5. 打开浏览器客户端（可选）。** 它复用已经启动的服务。先启动 `web-adapter` 并等待 `http://127.0.0.1:18861/health` 就绪，再在另一终端启动 `web`：
 
