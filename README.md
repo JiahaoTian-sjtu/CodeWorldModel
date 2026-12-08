@@ -157,7 +157,7 @@ BUNDLE=/assets/invoker-render/bundle
   --seed 42 --output-dir /outputs/invoker-render-001
 ```
 
-The first image is 1344×768 RGB. The proxy video is 448×256 at 24 FPS, with `17*N+5` frames and at least 39. The prompt defaults to the [frozen system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt) the model was trained with. The output directory must be new; a completed run writes `video.mp4` and `inference.json`.
+The first image is 1344×768 RGB. The proxy video is 1344×768 at 24 FPS, with `17*N+5` frames and at least 39. The prompt defaults to the [frozen system prompt](src/sglang/projects/minimax_h3/configs/system_prompt.txt) the model was trained with. The output directory must be new; a completed run writes `video.mp4` and `inference.json`.
 
 **5. Open the browser client (optional).** It reuses the running service. Start `web-adapter` first and wait until `http://127.0.0.1:18861/health` is listening, then start `web` in another terminal:
 
