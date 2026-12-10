@@ -99,7 +99,7 @@ Code World Model 2.0 把世界状态交给上游引擎维护，把渲染交给�
 ## 发布状态
 
 - [x] 推理代码：流式推理运行时、会话服务、文件客户端和浏览器客户端
-- [x] 部署指南
+- [x] [部署指南](docs/INFERENCE.md)
 - [x] [Hugging Face 模型权重](https://huggingface.co/inclusionAI/invoker-render-1.0)
 - [x] [主页](https://www.inclusion-ai.org/CodeWorldModel/)
 - [x] [arXiv 技术报告](https://arxiv.org/abs/2611.22925)（[仓库内 PDF](docs/CodeWorldModel2.pdf)）
