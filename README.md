@@ -99,7 +99,7 @@ The previews are downsampled excerpts played at 6 FPS; [`assets/demo/metadata.js
 ## Release Status
 
 - [x] Inference code: streaming runtime, session service, file client, and browser client
-- [x] Deployment guide
+- [x] [Deployment guide](docs/INFERENCE.md)
 - [x] [Model weights on Hugging Face](https://huggingface.co/inclusionAI/invoker-render-1.0)
 - [x] [Homepage](https://www.inclusion-ai.org/CodeWorldModel/)
 - [x] [Technical report on arXiv](https://arxiv.org/abs/2611.22925) ([PDF copy in this repository](docs/CodeWorldModel2.pdf))
